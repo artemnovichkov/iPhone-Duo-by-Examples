@@ -7,7 +7,7 @@ description: Control the hinge (fold) angle of a foldable iPhone Simulator such 
 
 Set and read the hinge angle of a booted foldable iPhone Simulator from the command line. It posts the same HID event as the hidden hinge slider in Xcode's Device Hub (hold Option).
 
-Run the bundled script at `scripts/hinge`, relative to this skill's directory. A `hinge` on `PATH` works too when `hinge -v` prints the same version as `scripts/hinge -v`; an older install lacks `screenshot` and `--json`.
+Run the bundled script at `scripts/hinge`, relative to this skill's directory. A `hinge` on `PATH` works too when `hinge -v` prints the same version as `scripts/hinge -v`; an older install lacks `screenshot`, `--json` or `--wait`.
 
 ## Commands
 
@@ -17,6 +17,7 @@ scripts/hinge open               # 180°
 scripts/hinge close              # 0°
 scripts/hinge half               # 90°
 scripts/hinge sweep 180 0 2      # animate from 180° to 0° over 2 seconds
+scripts/hinge open --wait        # also wait for the display to switch; works with every command that sets the angle
 scripts/hinge get                # print current angle, e.g. 130.0
 scripts/hinge posture            # angle, orientation, and which integrated display is active
 scripts/hinge posture --json     # the same as JSON; also works with get, orientation, screenshot
@@ -34,17 +35,17 @@ scripts/hinge -t 0 90            # set without waiting for the angle to be confi
 ## Workflow
 
 1. Make sure a foldable simulator is booted: `xcrun simctl list devices booted`. Without `-d`, `hinge` picks the only booted iPhone Duo; with several, it lists them and exits — pass `-d <udid>` or set `HINGE_DEVICE` instead of guessing.
-2. Set the angle. The command returns once the simulator reports the new angle, so a non-zero exit means the fold did not happen — don't poll `get` to check it.
-3. Wait for the display to switch before you screenshot or read the UI: it takes 1-2.5 s after the angle changes.
+2. Set the angle with `--wait`, e.g. `scripts/hinge open --wait`. It returns once the simulator reports the new angle and the display has switched, so don't add a `sleep` for the switch or poll `get`. A non-zero exit means the angle or the display did not change; the message says which.
+3. At 0° and 180° `--wait` fails unless the right display takes over. At other angles either display can be right: it returns after a switch, or after about 4 s without one, so check `posture`. It doesn't wait for the app to finish its layout.
 4. `scripts/hinge posture` tells which display hosts the UI (`active`) after a fold. Use `--json` when you parse it: `activeDisplay` names that display.
-5. Take screenshots with `scripts/hinge screenshot out.png`. It captures the active display, so the wait in step 3 still applies. Plain `simctl io … screenshot` fails with `Invalid argument` on a foldable unless it gets `--display=LCD` (cover) or `--display=LCD-1` (inner).
+5. Take screenshots with `scripts/hinge screenshot out.png`. It captures the display that is active right now, so without `--wait` in step 2 it can capture the old one. Plain `simctl io … screenshot` fails with `Invalid argument` on a foldable unless it gets `--display=LCD` (cover) or `--display=LCD-1` (inner).
 
 ## Notes
 
 - Simulator only. It does not work on physical devices.
 - The first run compiles a tiny helper with Xcode's clang, caching it under `~/.cache/hinge`. It takes a few seconds.
-- A `sweep` runs at 60 Hz in one process. For a smooth animation, use it instead of many `set` calls. It does not confirm the final angle.
-- Setting the angle is not the same as switching the display. The angle is confirmed; the display switch is up to the simulator. 0° and 180° usually switch it, angles in between depend on the path the hinge took (a slow `sweep` can keep the previous display until the end), and sometimes the simulator stops following the hinge altogether while still reporting new angles. Always check with `posture` instead of assuming; a simulator that stopped following the hinge keeps reporting correct angles, and a shutdown and boot clears it.
+- A `sweep` runs at 60 Hz in one process. For a smooth animation, use it instead of many `set` calls. It does not confirm the final angle; `--wait` still checks the display.
+- Setting the angle is not the same as switching the display. The angle is confirmed; the display switch is up to the simulator. 0° and 180° usually switch it, angles in between depend on the path the hinge took (a slow `sweep` can keep the previous display until the end), and sometimes the simulator stops following the hinge altogether while still reporting new angles. Use `--wait` or check with `posture` instead of assuming; a simulator that stopped following the hinge keeps reporting correct angles. It happens on the Home Screen of a fresh boot, so launch the app before folding; if it is stuck already, launching any app (`xcrun simctl launch <udid> com.apple.Preferences`) frees it. If that does not help, shut it down and boot it again.
 - Which display hosts the UI is `active`, not the backlight: a folded Duo lights its cover as `inactiveOn`, and the backlight lags a fold by up to 3 s.
 - On iOS 27.3 `get` settles a few degrees away from the angle you set: `129` reads back as 127-130°, or about 122° when opening from closed. That isn't a failure, so don't retry the set.
 - Angles outside 0-180 are rejected. A simulator without a hinge fails with "this simulator reports no hinge".
